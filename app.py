@@ -118,7 +118,7 @@ toggle_contig = st.sidebar.toggle(
     "4. Aturan Jam Berurutan / Anti-Diselang / Tanpa Jam Bolong (HARD)", value=True
 )
 toggle_blocks = st.sidebar.toggle(
-    "5. Blok Pertemuan Utuh (2 Jam / 2+2 Jam / 3+2 Jam) (HARD)", value=True
+    "5. Blok Pertemuan Presisi Utuh (2 Jam / 2+2 Jam / 3+2 Jam) (HARD)", value=True
 )
 toggle_jam1_guru = st.sidebar.toggle(
     "6. Pemerataan Jam ke-1 per Guru (SOFT)", value=True
@@ -517,7 +517,7 @@ if st.button(
         for (g, k, h, j) in var_keys
     }
 
-    # Variable indikator u[g, k, h] = 1 jika guru g mengajar di kelas k pada hari h
+    # Indikator Kehadiran Hari u[g, k, h] = 1 jika guru g mengajar di kelas k pada hari h
     u = {}
     for (g, k) in valid_gk_pairs:
       g_s, k_s = to_str(g), to_str(k)
@@ -588,7 +588,7 @@ if st.button(
             == jw
         )
 
-    # HARD CONSTRAINT 4: Anti-Diselang / Jam Berurutan (Mutlak Tanpa Bolong/Selang)
+    # HARD CONSTRAINT 4: Anti-Diselang / Jam Berurutan (Tanpa Jam Bolong)
     if toggle_contig:
       for (g, k) in valid_gk_pairs:
         for h in HARI:
@@ -609,57 +609,65 @@ if st.button(
                 ):
                   model += x[g, k, h, j1] + x[g, k, h, j3] - x[g, k, h, j2] <= 1
 
-    # GOAL PROGRAMMING HIGH PENALTY BLOCK RULES (RULE 5)
+    # HARD CONSTRAINT 5: BLOK PERTEMUAN PRESISI (2 Jam, 3 Jam, 4 Jam, 5 Jam)
     if toggle_blocks:
       for (g, k), jw in pair_jw.items():
         if jw == 2:
-          d_ext = pulp.LpVariable(
-              f"dext_{clean_str(g)}_{clean_str(k)}", lowBound=0
-          )
-          penalties.append(100000.0 * d_ext)
+          # 2 Jam: Wajib 1 hari saja, langsung 2 jam utuh
           model += (
-              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) - d_ext
-              <= 1
+              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) == 1
           )
           for h in HARI:
-            d_1h = pulp.LpVariable(
-                f"d1h_{clean_str(g)}_{clean_str(k)}_{clean_str(h)}", lowBound=0
-            )
-            penalties.append(50000.0 * d_1h)
             model += (
                 pulp.lpSum([
                     x[g, k, h, to_int(j)]
                     for j in JAM_HARI.get(h, [])
                     if (g, k, h, to_int(j)) in x
                 ])
-                + d_1h
-                >= 2 * u[g, k, h]
+                == 2 * u[g, k, h]
             )
-        elif jw in [4, 5]:
-          d_ext = pulp.LpVariable(
-              f"dext_{clean_str(g)}_{clean_str(k)}", lowBound=0
-          )
-          penalties.append(100000.0 * d_ext)
+        elif jw == 3:
+          # 3 Jam: Maksimal 2 hari (Pilihan A: 3 jam 1 hari, Pilihan B: 2 jam + 1 jam)
           model += (
-              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) - d_ext
-              <= 2
+              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) <= 2
           )
           for h in HARI:
-            d_1h = pulp.LpVariable(
-                f"d1h_{clean_str(g)}_{clean_str(k)}_{clean_str(h)}", lowBound=0
-            )
-            penalties.append(50000.0 * d_1h)
+            s_gkh = pulp.lpSum([
+                x[g, k, h, to_int(j)]
+                for j in JAM_HARI.get(h, [])
+                if (g, k, h, to_int(j)) in x
+            ])
+            model += s_gkh >= 1 * u[g, k, h]
+            model += s_gkh <= 3 * u[g, k, h]
+        elif jw == 4:
+          # 4 Jam: Wajib 2 hari berbeda, tepat 2 jam di tiap harinya (2+2)
+          model += (
+              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) == 2
+          )
+          for h in HARI:
             model += (
                 pulp.lpSum([
                     x[g, k, h, to_int(j)]
                     for j in JAM_HARI.get(h, [])
                     if (g, k, h, to_int(j)) in x
                 ])
-                + d_1h
-                >= 2 * u[g, k, h]
+                == 2 * u[g, k, h]
             )
+        elif jw == 5:
+          # 5 Jam: Wajib 2 hari berbeda, pembagian 3 jam + 2 jam
+          model += (
+              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) == 2
+          )
+          for h in HARI:
+            s_gkh = pulp.lpSum([
+                x[g, k, h, to_int(j)]
+                for j in JAM_HARI.get(h, [])
+                if (g, k, h, to_int(j)) in x
+            ])
+            model += s_gkh >= 2 * u[g, k, h]
+            model += s_gkh <= 3 * u[g, k, h]
 
-    # HARD CONSTRAINT 7: Penanggung Jawab / Pengurus MGMP (Boleh s.d. Jam ke-4)
+    # HARD CONSTRAINT 7: Penanggung Jawab / Pengurus MGMP (Maksimal Jam 1 s.d. 4)
     if toggle_mgmp and mgmp_teacher_mapel_restrictions:
       for g, m_name, h_mgmp in mgmp_teacher_mapel_restrictions:
         if h_mgmp in HARI:
@@ -717,9 +725,7 @@ if st.button(
                 if j_i > 4 and (g, k_i, h, j_i) in x:
                   model += x[g, k_i, h, j_i] == 0
 
-    # =========================================================
     # SOFT CONSTRAINTS (PENELITIAN: RULE 6 & RULE 11)
-    # =========================================================
     d_j1_plus = {}
     d_j1_minus = {}
     if toggle_jam1_guru:
@@ -835,7 +841,6 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
         range(1, int(r["Jumlah_Jam_KBM"]) + 1)
     )
 
-  # Metrics Calculations
   total_target_jam_guru = int(df_beban["Jam_Wajib"].sum())
   total_realisasi_jam_guru = int(len(df_hasil))
   pct_guru = (
@@ -877,7 +882,6 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
       df_info_mgmp = pd.DataFrame(st.session_state["mgmp_selected_info"])
       st.dataframe(df_info_mgmp, use_container_width=True)
 
-  # Calculate Empty Slots on Classes
   all_scheduled_slots = set(
       zip(df_hasil["Kelas"], df_hasil["Hari"], df_hasil["Jam_Ke"])
   )
@@ -891,7 +895,6 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
           empty_slots.append({"Kelas": k, "Hari": h, "Jam_Ke": j})
   df_empty_slots = pd.DataFrame(empty_slots)
 
-  # Calculate Unfulfilled Teacher Hours
   df_real_g = (
       df_hasil.groupby(["Guru", "Kelas"], as_index=False)["Jam_Ke"]
       .count()
@@ -964,7 +967,6 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
   ).fillna("-")
   df_master = df_hasil[["Hari", "Jam_Ke", "Kelas", "Mata_Pelajaran", "Guru"]]
 
-  # 7 TABS ORIGINAL LOOK & FEEL
   res_tab1, res_tab2, res_tab3, res_tab4, res_tab5, res_tab6, res_tab7 = st.tabs([
       "📅 Jadwal Setiap Kelas",
       "🏫 Jadwal per Kelas",
