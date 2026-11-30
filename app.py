@@ -125,7 +125,7 @@ toggle_jam1_guru = st.sidebar.toggle(
 )
 
 toggle_mgmp = st.sidebar.toggle(
-    "7. Aturan Penanggung Jawab / Pengurus MGMP / Maksimal Jam ke-2 (HARD)", value=True
+    "7. Aturan Penanggung Jawab / Pengurus MGMP (Maksimal Jam 1 s.d. 4) (HARD)", value=True
 )
 mgmp_mode = "Gunakan Pengurus MGMP (Is_MGMP_P) + Bagi Sisa Mapel ke Pengurus"
 manual_mgmp_teachers = []
@@ -517,7 +517,7 @@ if st.button(
         for (g, k, h, j) in var_keys
     }
 
-    # Indicator variables u[g, k, h] = 1 if teacher g teaches class k on day h
+    # Variable indikator u[g, k, h] = 1 jika guru g mengajar di kelas k pada hari h
     u = {}
     for (g, k) in valid_gk_pairs:
       g_s, k_s = to_str(g), to_str(k)
@@ -588,7 +588,7 @@ if st.button(
             == jw
         )
 
-    # HARD CONSTRAINT 4: Anti-Diselang / Jam Berurutan
+    # HARD CONSTRAINT 4: Anti-Diselang / Jam Berurutan (Mutlak Tanpa Bolong/Selang)
     if toggle_contig:
       for (g, k) in valid_gk_pairs:
         for h in HARI:
@@ -659,7 +659,7 @@ if st.button(
                 >= 2 * u[g, k, h]
             )
 
-    # HARD CONSTRAINT 7: Penanggung Jawab / Pengurus MGMP (Maksimal Jam ke-2)
+    # HARD CONSTRAINT 7: Penanggung Jawab / Pengurus MGMP (Boleh s.d. Jam ke-4)
     if toggle_mgmp and mgmp_teacher_mapel_restrictions:
       for g, m_name, h_mgmp in mgmp_teacher_mapel_restrictions:
         if h_mgmp in HARI:
@@ -667,7 +667,7 @@ if st.button(
           for k_i in assigned_k:
             for j in JAM_HARI.get(h_mgmp, []):
               j_i = to_int(j)
-              if j_i > 2 and (g, k_i, h_mgmp, j_i) in x:
+              if j_i > 4 and (g, k_i, h_mgmp, j_i) in x:
                 model += x[g, k_i, h_mgmp, j_i] == 0
 
     # HARD CONSTRAINT 8: Wali Kelas (Jumat Jam ke-1)
@@ -718,7 +718,7 @@ if st.button(
                   model += x[g, k_i, h, j_i] == 0
 
     # =========================================================
-    # SOFT CONSTRAINTS (PENELITIAN: HANYA RULE 6 & RULE 11)
+    # SOFT CONSTRAINTS (PENELITIAN: RULE 6 & RULE 11)
     # =========================================================
     d_j1_plus = {}
     d_j1_minus = {}
