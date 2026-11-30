@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import io
 import os
 import re
@@ -6,13 +5,14 @@ import numpy as np
 import pandas as pd
 import pulp
 import streamlit as st
-import matplotlib.pyplot as plt
 
 
 def force_str(val, default=""):
     if val is None:
         return default
-    if isinstance(val, (pd.Series, pd.DataFrame, pd.Index, np.ndarray, list, tuple)):
+    if isinstance(
+        val, (pd.Series, pd.DataFrame, pd.Index, np.ndarray, list, tuple)
+    ):
         if hasattr(val, "values"):
             vals = val.values.flatten()
         else:
@@ -20,7 +20,7 @@ def force_str(val, default=""):
         for item in vals:
             s = force_str(item, default="")
             if s:
-                return s
+                return str(s)
         return default
     try:
         if pd.isna(val):
@@ -59,7 +59,9 @@ def sanitize_df(df):
             parts = [
                 str(c).strip()
                 for c in col
-                if pd.notna(c) and str(c).strip() and not str(c).startswith("Unnamed")
+                if pd.notna(c)
+                and str(c).strip()
+                and not str(c).startswith("Unnamed")
             ]
             flat.append("_".join(parts) if parts else "Col")
         df.columns = flat
@@ -90,9 +92,8 @@ st.set_page_config(
 
 st.title("🏫 Simulator & Optimasi Penjadwalan KBM SMPN 2 Plered")
 st.markdown(
-    "Aplikasi berbasis **Streamlit** dan **Binary Integer Programming (BIP 0-1)** "
-    "untuk mengoptimalkan jadwal mengajar guru secara dinamis dengan pembagian "
-    "blok pertemuan utuh (2 jam, 3 jam, 4 jam [2+2], 5 jam [3+2])."
+    "Aplikasi berbasis **Streamlit** untuk mengoptimalkan dan mengedit jadwal"
+    " mengajar guru secara dinamis per semester."
 )
 
 # Sidebar for file upload
@@ -132,9 +133,11 @@ df_status_init = pd.DataFrame({
     "Is_PJOK": ["0", "0"],
     "Is_MGMP": ["0", "0"],
 })
-df_beban_init = pd.DataFrame(
-    {"Guru": ["Guru A", "Guru B"], "Kelas": ["7A", "7B"], "Jam_Wajib": [4, 4]}
-)
+df_beban_init = pd.DataFrame({
+    "Guru": ["Guru A", "Guru B"],
+    "Kelas": ["7A", "7B"],
+    "Jam_Wajib": [4, 4],
+})
 
 if excel_path is not None:
     try:
@@ -173,13 +176,19 @@ tab_cfg, tab_mgmp, tab_status, tab_beban = st.tabs([
 with tab_cfg:
     st.subheader("Pengaturan Jumlah Jam KBM per Hari")
     df_config_edited = st.data_editor(
-        df_config_init, num_rows="dynamic", use_container_width=True, key="ed_cfg"
+        df_config_init,
+        num_rows="dynamic",
+        use_container_width=True,
+        key="ed_cfg",
     )
 
 with tab_mgmp:
     st.subheader("Pengaturan Hari Kegiatan MGMP per Mapel")
     df_mgmp_edited = st.data_editor(
-        df_mgmp_init, num_rows="dynamic", use_container_width=True, key="ed_mgmp"
+        df_mgmp_init,
+        num_rows="dynamic",
+        use_container_width=True,
+        key="ed_mgmp",
     )
 
 with tab_status:
@@ -271,12 +280,16 @@ if st.button(
                     }
 
         # 4. Beban Mengajar (Guru_Kelas)
-        col_guru = find_col(df_beban_raw, ["Guru", "Nama_Guru", "Nama Guru"], "Guru")
+        col_guru = find_col(
+            df_beban_raw, ["Guru", "Nama_Guru", "Nama Guru"], "Guru"
+        )
         col_kelas = find_col(
             df_beban_raw, ["Kelas", "Nama_Kelas", "Rombel"], "Kelas"
         )
         col_jw = find_col(
-            df_beban_raw, ["Jam_Wajib", "Jam Wajib", "Target_Jam", "Jam"], "Jam_Wajib"
+            df_beban_raw,
+            ["Jam_Wajib", "Jam Wajib", "Target_Jam", "Jam"],
+            "Jam_Wajib",
         )
 
         clean_records = []
@@ -291,12 +304,16 @@ if st.button(
                 k_val = force_str(r.get(col_kelas)).upper()
                 jw_val = force_int(r.get(col_jw), 0)
                 if g_val and k_val and jw_val > 0:
-                    clean_records.append(
-                        {"Guru": str(g_val), "Kelas": str(k_val), "Jam_Wajib": int(jw_val)}
-                    )
+                    clean_records.append({
+                        "Guru": str(g_val),
+                        "Kelas": str(k_val),
+                        "Jam_Wajib": int(jw_val),
+                    })
 
         if not clean_records:
-            st.error("❌ Data Beban Mengajar (Guru_Kelas) kosong atau tidak valid!")
+            st.error(
+                "❌ Data Beban Mengajar (Guru_Kelas) kosong atau tidak valid!"
+            )
             st.stop()
 
         df_beban_clean = pd.DataFrame(clean_records)
@@ -304,330 +321,106 @@ if st.button(
             "Jam_Wajib"
         ].sum()
 
-        GURU = sorted(list(set(force_str(g) for g in df_pair["Guru"])))
-        KELAS = sorted(list(set(force_str(k) for k in df_pair["Kelas"])))
+        GURU = sorted(list(set(str(force_str(g)) for g in df_pair["Guru"])))
+        KELAS = sorted(list(set(str(force_str(k)) for k in df_pair["Kelas"])))
 
         valid_gk_pairs = []
-        pair_jw = {}
         for _, row in df_pair.iterrows():
-            g_i = force_str(row["Guru"])
-            k_i = force_str(row["Kelas"])
-            jw_i = force_int(row["Jam_Wajib"])
+            g_i = str(force_str(row["Guru"]))
+            k_i = str(force_str(row["Kelas"]))
+            jw_i = int(force_int(row["Jam_Wajib"]))
             if g_i and k_i and jw_i > 0:
                 valid_gk_pairs.append((g_i, k_i))
-                pair_jw[(g_i, k_i)] = jw_i
 
         valid_gk_pairs = list(set(valid_gk_pairs))
 
         mgmp_teachers = set()
         for g in GURU:
-            st_info = status_dict.get(g, {})
+            st_info = status_dict.get(str(g), {})
             val = force_str(st_info.get("Is_MGMP")).upper()
             if val in ["1", "1.0", "TRUE", "Y", "YES"]:
-                mgmp_teachers.add(g)
+                mgmp_teachers.add(str(g))
 
         # Build PuLP Model
-        model = pulp.LpProblem("Penjadwalan_SMPN2Plered_Streamlit", pulp.LpMinimize)
+        model = pulp.LpProblem(
+            "Penjadwalan_SMPN2Plered_Streamlit", pulp.LpMinimize
+        )
 
         var_keys = []
         for g, k in valid_gk_pairs:
-            sg, sk = force_str(g), force_str(k)
+            sg, sk = str(g), str(k)
             for h in HARI:
-                sh = force_str(h)
+                sh = str(h)
                 for j in JAM_HARI.get(sh, []):
-                    sj = force_int(j)
+                    sj = int(j)
                     var_keys.append((sg, sk, sh, sj))
 
-        pair_keys = [(force_str(g), force_str(k)) for (g, k) in valid_gk_pairs]
+        pair_keys = [(str(g), str(k)) for (g, k) in valid_gk_pairs]
         c2_keys = [
-            (force_str(k), force_str(h), force_int(j))
+            (str(k), str(h), int(j))
             for k in KELAS
             for h in HARI
-            for j in JAM_HARI.get(force_str(h), [])
+            for j in JAM_HARI.get(str(h), [])
         ]
-        dh_keys = [(force_str(g), force_str(h)) for g in GURU for h in HARI]
+        dh_keys = [(str(g), str(h)) for g in GURU for h in HARI]
 
         gap_keys = []
         for g, k in valid_gk_pairs:
-            sg, sk = force_str(g), force_str(k)
+            sg, sk = str(g), str(k)
             for h in HARI:
-                sh = force_str(h)
+                sh = str(h)
                 j_list = JAM_HARI.get(sh, [])
                 for idx in range(len(j_list) - 2):
-                    gap_keys.append((sg, sk, sh, force_int(j_list[idx])))
+                    gap_keys.append((sg, sk, sh, int(j_list[idx])))
 
-        # Decision Variables
-        x = {
-            key: pulp.LpVariable(
-                f"x_{safe_name(key[0])}_{safe_name(key[1])}_{safe_name(key[2])}_{key[3]}",
-                cat=pulp.LpBinary,
+        # Create Decision Variables explicitly with python loop
+        x = {}
+        for g, k, h, j in var_keys:
+            sg, sk, sh, sj = str(g), str(k), str(h), int(j)
+            vname = f"x_{safe_name(sg)}_{safe_name(sk)}_{safe_name(sh)}_{sj}"
+            x[(sg, sk, sh, sj)] = pulp.LpVariable(vname, cat=pulp.LpBinary)
+
+        d_pair_minus = {}
+        d_pair_plus = {}
+        for g, k in pair_keys:
+            sg, sk = str(g), str(k)
+            d_pair_minus[(sg, sk)] = pulp.LpVariable(
+                f"dp_minus_{safe_name(sg)}_{safe_name(sk)}", lowBound=0
             )
-            for key in var_keys
-        }
-
-        # Binary Variables for Daily Presence and Sub-Blocks
-        u = {}
-        v1 = {}
-        v2 = {}
-        v3 = {}
-        w_opt = {}
-
-        for (g, k) in valid_gk_pairs:
-            g_s, k_s = force_str(g), force_str(k)
-            w_opt[g_s, k_s] = pulp.LpVariable(
-                f"w_{safe_name(g_s)}_{safe_name(k_s)}", cat=pulp.LpBinary
+            d_pair_plus[(sg, sk)] = pulp.LpVariable(
+                f"dp_plus_{safe_name(sg)}_{safe_name(sk)}", lowBound=0
             )
-            for h in HARI:
-                h_s = force_str(h)
-                u[g_s, k_s, h_s] = pulp.LpVariable(
-                    f"u_{safe_name(g_s)}_{safe_name(k_s)}_{safe_name(h_s)}",
-                    cat=pulp.LpBinary,
-                )
-                v1[g_s, k_s, h_s] = pulp.LpVariable(
-                    f"v1_{safe_name(g_s)}_{safe_name(k_s)}_{safe_name(h_s)}",
-                    cat=pulp.LpBinary,
-                )
-                v2[g_s, k_s, h_s] = pulp.LpVariable(
-                    f"v2_{safe_name(g_s)}_{safe_name(k_s)}_{safe_name(h_s)}",
-                    cat=pulp.LpBinary,
-                )
-                v3[g_s, k_s, h_s] = pulp.LpVariable(
-                    f"v3_{safe_name(g_s)}_{safe_name(k_s)}_{safe_name(h_s)}",
-                    cat=pulp.LpBinary,
-                )
 
-                # Linking u with x
-                j_list = JAM_HARI.get(h_s, [])
-                model += (
-                    pulp.lpSum([x[g_s, k_s, h_s, force_int(j)] for j in j_list if (g_s, k_s, h_s, force_int(j)) in x])
-                    >= u[g_s, k_s, h_s]
-                )
-                model += (
-                    pulp.lpSum([x[g_s, k_s, h_s, force_int(j)] for j in j_list if (g_s, k_s, h_s, force_int(j)) in x])
-                    <= len(j_list) * u[g_s, k_s, h_s]
-                )
+        d_c2_minus = {}
+        for k, h, j in c2_keys:
+            sk, sh, sj = str(k), str(h), int(j)
+            d_c2_minus[(sk, sh, sj)] = pulp.LpVariable(
+                f"dc2_minus_{safe_name(sk)}_{safe_name(sh)}_{sj}", lowBound=0
+            )
 
-        d_pair_minus = {
-            key: pulp.LpVariable(
-                f"dp_minus_{safe_name(key[0])}_{safe_name(key[1])}", lowBound=0
+        d_h_plus = {}
+        d_h_minus = {}
+        for g, h in dh_keys:
+            sg, sh = str(g), str(h)
+            d_h_plus[(sg, sh)] = pulp.LpVariable(
+                f"dh_plus_{safe_name(sg)}_{safe_name(sh)}", lowBound=0
             )
-            for key in pair_keys
-        }
-        d_pair_plus = {
-            key: pulp.LpVariable(
-                f"dp_plus_{safe_name(key[0])}_{safe_name(key[1])}", lowBound=0
+            d_h_minus[(sg, sh)] = pulp.LpVariable(
+                f"dh_minus_{safe_name(sg)}_{safe_name(sh)}", lowBound=0
             )
-            for key in pair_keys
-        }
-        d_c2_minus = {
-            key: pulp.LpVariable(
-                f"dc2_minus_{safe_name(key[0])}_{safe_name(key[1])}_{key[2]}",
+
+        z_gap = {}
+        for g, k, h, j in gap_keys:
+            sg, sk, sh, sj = str(g), str(k), str(h), int(j)
+            z_gap[(sg, sk, sh, sj)] = pulp.LpVariable(
+                f"zgap_{safe_name(sg)}_{safe_name(sk)}_{safe_name(sh)}_{sj}",
                 lowBound=0,
             )
-            for key in c2_keys
-        }
-        d_h_plus = {
-            key: pulp.LpVariable(
-                f"dh_plus_{safe_name(key[0])}_{safe_name(key[1])}", lowBound=0
-            )
-            for key in dh_keys
-        }
-        d_h_minus = {
-            key: pulp.LpVariable(
-                f"dh_minus_{safe_name(key[0])}_{safe_name(key[1])}", lowBound=0
-            )
-            for key in dh_keys
-        }
-        z_gap = {
-            key: pulp.LpVariable(
-                f"zgap_{safe_name(key[0])}_{safe_name(key[1])}_{safe_name(key[2])}_{key[3]}",
-                lowBound=0,
-            )
-            for key in gap_keys
-        }
 
-        penalti_list = []
-
-        # HARD CONSTRAINT 1: Max 1 Class per Teacher per Hour
-        for g in GURU:
-            assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
-            if assigned_k:
-                for h in HARI:
-                    for j in JAM_HARI.get(h, []):
-                        j_i = force_int(j)
-                        if any((g, k_i, h, j_i) in x for k_i in assigned_k):
-                            model += (
-                                pulp.lpSum([
-                                    x[g, k_i, h, j_i]
-                                    for k_i in assigned_k
-                                    if (g, k_i, h, j_i) in x
-                                ])
-                                <= 1
-                            )
-
-        # HARD CONSTRAINT 2: Exactly 1 Teacher per Class per Hour
-        for k in KELAS:
-            assigned_g = [g_i for (g_i, k_i) in valid_gk_pairs if k_i == k]
-            if assigned_g:
-                for h in HARI:
-                    for j in JAM_HARI.get(h, []):
-                        j_i = force_int(j)
-                        if (k, h, j_i) in d_c2_minus:
-                            model += (
-                                pulp.lpSum([
-                                    x[g_i, k, h, j_i]
-                                    for g_i in assigned_g
-                                    if (g_i, k, h, j_i) in x
-                                ])
-                                + d_c2_minus[k, h, j_i]
-                                == 1
-                            )
-
-        # HARD CONSTRAINT 3: Target Weekly Hours
-        for _, row in df_pair.iterrows():
-            g, k, jw = (
-                force_str(row["Guru"]),
-                force_str(row["Kelas"]),
-                force_int(row["Jam_Wajib"]),
-            )
-            if (g, k) in d_pair_minus and (g, k) in d_pair_plus:
-                model += (
-                    pulp.lpSum([
-                        x[g, k, h, force_int(j)]
-                        for h in HARI
-                        for j in JAM_HARI.get(h, [])
-                        if (g, k, h, force_int(j)) in x
-                    ])
-                    + d_pair_minus[g, k]
-                    - d_pair_plus[g, k]
-                    == jw
-                )
-
-        # HARD CONSTRAINT 4: Anti-Diselang / Contiguous Hours across ALL triples i1 < i2 < i3
-        for g, k in valid_gk_pairs:
-            for h in HARI:
-                j_list = JAM_HARI.get(h, [])
-                n_j = len(j_list)
-                for i1 in range(n_j):
-                    for i2 in range(i1 + 1, n_j):
-                        for i3 in range(i2 + 1, n_j):
-                            j1, j2, j3 = (
-                                force_int(j_list[i1]),
-                                force_int(j_list[i2]),
-                                force_int(j_list[i3]),
-                            )
-                            if (
-                                (g, k, h, j1) in x
-                                and (g, k, h, j3) in x
-                                and (g, k, h, j2) in x
-                            ):
-                                model += x[g, k, h, j1] + x[g, k, h, j3] - x[g, k, h, j2] <= 1
-
-        # HARD CONSTRAINT 5: STRICT FULL MEETING BLOCKS (2h, 3h, 4h [2+2], 5h [3+2])
-        for (g, k), jw in pair_jw.items():
-            g_s, k_s = force_str(g), force_str(k)
-            if jw == 1:
-                model += (
-                    pulp.lpSum([u[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in u])
-                    == 1
-                )
-                for h in HARI:
-                    if (g_s, k_s, h) in u:
-                        model += (
-                            pulp.lpSum([
-                                x[g_s, k_s, h, force_int(j)]
-                                for j in JAM_HARI.get(h, [])
-                                if (g_s, k_s, h, force_int(j)) in x
-                            ])
-                            == 1 * u[g_s, k_s, h]
-                        )
-            elif jw == 2:
-                # 2 Hours: Must be exactly 1 day, 2 consecutive hours (1 sitting)
-                model += (
-                    pulp.lpSum([u[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in u])
-                    == 1
-                )
-                for h in HARI:
-                    if (g_s, k_s, h) in u:
-                        model += (
-                            pulp.lpSum([
-                                x[g_s, k_s, h, force_int(j)]
-                                for j in JAM_HARI.get(h, [])
-                                if (g_s, k_s, h, force_int(j)) in x
-                            ])
-                            == 2 * u[g_s, k_s, h]
-                        )
-            elif jw == 3:
-                # 3 Hours: Option A (3h on 1 day) OR Option B (2h Day A + 1h Day B)
-                model += (
-                    pulp.lpSum([v3[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in v3])
-                    == w_opt[g_s, k_s]
-                )
-                model += (
-                    pulp.lpSum([v2[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in v2])
-                    == 1 - w_opt[g_s, k_s]
-                )
-                model += (
-                    pulp.lpSum([v1[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in v1])
-                    == 1 - w_opt[g_s, k_s]
-                )
-                for h in HARI:
-                    if (g_s, k_s, h) in u:
-                        model += (
-                            v1[g_s, k_s, h] + v2[g_s, k_s, h] + v3[g_s, k_s, h]
-                            == u[g_s, k_s, h]
-                        )
-                        model += (
-                            pulp.lpSum([
-                                x[g_s, k_s, h, force_int(j)]
-                                for j in JAM_HARI.get(h, [])
-                                if (g_s, k_s, h, force_int(j)) in x
-                            ])
-                            == 1 * v1[g_s, k_s, h]
-                            + 2 * v2[g_s, k_s, h]
-                            + 3 * v3[g_s, k_s, h]
-                        )
-            elif jw == 4:
-                # 4 Hours: Must be 2 days (2h on Day A + 2h on Day B)
-                model += (
-                    pulp.lpSum([u[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in u])
-                    == 2
-                )
-                for h in HARI:
-                    if (g_s, k_s, h) in u:
-                        model += (
-                            pulp.lpSum([
-                                x[g_s, k_s, h, force_int(j)]
-                                for j in JAM_HARI.get(h, [])
-                                if (g_s, k_s, h, force_int(j)) in x
-                            ])
-                            == 2 * u[g_s, k_s, h]
-                        )
-            elif jw == 5:
-                # 5 Hours: Must be 2 days (3h on Day A + 2h on Day B)
-                model += (
-                    pulp.lpSum([v3[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in v3])
-                    == 1
-                )
-                model += (
-                    pulp.lpSum([v2[g_s, k_s, h] for h in HARI if (g_s, k_s, h) in v2])
-                    == 1
-                )
-                for h in HARI:
-                    if (g_s, k_s, h) in u:
-                        model += v2[g_s, k_s, h] + v3[g_s, k_s, h] == u[g_s, k_s, h]
-                        model += (
-                            pulp.lpSum([
-                                x[g_s, k_s, h, force_int(j)]
-                                for j in JAM_HARI.get(h, [])
-                                if (g_s, k_s, h, force_int(j)) in x
-                            ])
-                            == 2 * v2[g_s, k_s, h] + 3 * v3[g_s, k_s, h]
-                        )
-
-        # MGMP Constraints
+        # Constraints
         for g in mgmp_teachers:
-            st_info = status_dict.get(g, {})
+            sg = str(g)
+            st_info = status_dict.get(sg, {})
             mapel_raw = force_str(st_info.get("Mata_Pelajaran"))
             mapel_list = [
                 m.strip().upper() for m in mapel_raw.split(",") if m.strip()
@@ -635,77 +428,166 @@ if st.button(
             for m_name in mapel_list:
                 h_mgmp = HARI_MGMP_MAPEL.get(m_name)
                 if h_mgmp and h_mgmp in HARI:
-                    assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
+                    sh_mgmp = str(h_mgmp)
+                    assigned_k = [
+                        k_i for (g_i, k_i) in valid_gk_pairs if g_i == sg
+                    ]
                     for k_i in assigned_k:
-                        for j in JAM_HARI.get(h_mgmp, []):
-                            j_i = force_int(j)
-                            if j_i > 4 and (g, k_i, h_mgmp, j_i) in x:
-                                model += x[g, k_i, h_mgmp, j_i] == 0
+                        sk_i = str(k_i)
+                        for j in JAM_HARI.get(sh_mgmp, []):
+                            j_i = int(j)
+                            if j_i > 2 and (sg, sk_i, sh_mgmp, j_i) in x:
+                                model += x[(sg, sk_i, sh_mgmp, j_i)] == 0
 
-        # Wali Kelas Constraint (Jumat Jam 1)
+        penalti_list = []
+
         for g in GURU:
-            st_info = status_dict.get(g, {})
+            sg = str(g)
+            assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == sg]
+            if assigned_k:
+                for h in HARI:
+                    sh = str(h)
+                    for j in JAM_HARI.get(sh, []):
+                        j_i = int(j)
+                        vars_for_hour = [
+                            x[(sg, str(k_i), sh, j_i)]
+                            for k_i in assigned_k
+                            if (sg, str(k_i), sh, j_i) in x
+                        ]
+                        if vars_for_hour:
+                            model += pulp.lpSum(vars_for_hour) <= 1
+
+        for k in KELAS:
+            sk = str(k)
+            assigned_g = [g_i for (g_i, k_i) in valid_gk_pairs if k_i == sk]
+            if assigned_g:
+                for h in HARI:
+                    sh = str(h)
+                    for j in JAM_HARI.get(sh, []):
+                        j_i = int(j)
+                        if (sk, sh, j_i) in d_c2_minus:
+                            vars_for_class = [
+                                x[(str(g_i), sk, sh, j_i)]
+                                for g_i in assigned_g
+                                if (str(g_i), sk, sh, j_i) in x
+                            ]
+                            model += (
+                                pulp.lpSum(vars_for_class)
+                                + d_c2_minus[(sk, sh, j_i)]
+                                == 1
+                            )
+
+        for _, row in df_pair.iterrows():
+            g, k, jw = (
+                str(force_str(row["Guru"])),
+                str(force_str(row["Kelas"])),
+                int(force_int(row["Jam_Wajib"])),
+            )
+            if (g, k) in d_pair_minus and (g, k) in d_pair_plus:
+                vars_for_pair = [
+                    x[(g, k, str(h), int(j))]
+                    for h in HARI
+                    for j in JAM_HARI.get(str(h), [])
+                    if (g, k, str(h), int(j)) in x
+                ]
+                model += (
+                    pulp.lpSum(vars_for_pair)
+                    + d_pair_minus[(g, k)]
+                    - d_pair_plus[(g, k)]
+                    == jw
+                )
+
+        for g, k in valid_gk_pairs:
+            sg, sk = str(g), str(k)
+            for h in HARI:
+                sh = str(h)
+                j_list = JAM_HARI.get(sh, [])
+                for idx in range(len(j_list) - 2):
+                    j1, j2, j3 = (
+                        int(j_list[idx]),
+                        int(j_list[idx + 1]),
+                        int(j_list[idx + 2]),
+                    )
+                    if (
+                        (sg, sk, sh, j1) in x
+                        and (sg, sk, sh, j2) in x
+                        and (sg, sk, sh, j3) in x
+                        and (sg, sk, sh, j1) in z_gap
+                    ):
+                        model += (
+                            x[(sg, sk, sh, j1)]
+                            + x[(sg, sk, sh, j3)]
+                            - x[(sg, sk, sh, j2)]
+                            - z_gap[(sg, sk, sh, j1)]
+                            <= 1
+                        )
+
+        for g in GURU:
+            sg = str(g)
+            st_info = status_dict.get(sg, {})
             is_wali_val = force_str(st_info.get("Is_Wali")).upper()
             if is_wali_val in ["1", "1.0", "TRUE", "Y", "YES"]:
-                k_wali = force_str(st_info.get("Kelas_Wali")).upper()
+                k_wali = str(force_str(st_info.get("Kelas_Wali"))).upper()
                 if (
-                    (g, k_wali) in valid_gk_pairs
+                    (sg, k_wali) in valid_gk_pairs
                     and "Jumat" in HARI
-                    and (g, k_wali, "Jumat", 1) in x
+                    and (sg, k_wali, "Jumat", 1) in x
                 ):
-                    p_c6 = pulp.LpVariable(f"penalti_wali_{safe_name(g)}", lowBound=0)
+                    p_c6 = pulp.LpVariable(
+                        f"penalti_wali_{safe_name(sg)}", lowBound=0
+                    )
                     penalti_list.append(p_c6)
-                    model += x[g, k_wali, "Jumat", 1] + p_c6 >= 1
+                    model += x[(sg, k_wali, "Jumat", 1)] + p_c6 >= 1
 
-        # Wakasek Constraint
         wakasek_teachers = [
-            g
+            str(g)
             for g in GURU
-            if force_str(status_dict.get(g, {}).get("Is_Wakasek")).upper()
+            if force_str(status_dict.get(str(g), {}).get("Is_Wakasek")).upper()
             in ["1", "1.0", "TRUE", "Y", "YES"]
         ]
         if wakasek_teachers:
             for h in HARI:
-                model += (
-                    pulp.lpSum([
-                        x[g_w, k_i, h, 1]
-                        for g_w in wakasek_teachers
-                        for k_i in KELAS
-                        if (g_w, k_i, h, 1) in x
-                    ])
-                    <= 1
-                )
+                sh = str(h)
+                wakasek_vars = [
+                    x[(g_w, str(k_i), sh, 1)]
+                    for g_w in wakasek_teachers
+                    for k_i in KELAS
+                    if (g_w, str(k_i), sh, 1) in x
+                ]
+                if wakasek_vars:
+                    model += pulp.lpSum(wakasek_vars) <= 1
 
-        # PJOK Constraint
         for g in GURU:
-            is_pjok_val = force_str(status_dict.get(g, {}).get("Is_PJOK")).upper()
+            sg = str(g)
+            is_pjok_val = force_str(
+                status_dict.get(sg, {}).get("Is_PJOK")
+            ).upper()
             if is_pjok_val in ["1", "1.0", "TRUE", "Y", "YES"]:
-                assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
+                assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == sg]
                 for h in HARI:
+                    sh = str(h)
                     for k_i in assigned_k:
-                        for j in JAM_HARI.get(h, []):
-                            j_i = force_int(j)
-                            if j_i > 4 and (g, k_i, h, j_i) in x:
+                        sk_i = str(k_i)
+                        for j in JAM_HARI.get(sh, []):
+                            j_i = int(j)
+                            if j_i > 4 and (sg, sk_i, sh, j_i) in x:
                                 p_c8 = pulp.LpVariable(
-                                    f"penalti_pjok_{safe_name(g)}_{safe_name(h)}_{safe_name(k_i)}_{j_i}",
+                                    f"penalti_pjok_{safe_name(sg)}_{safe_name(sh)}_{safe_name(sk_i)}_{j_i}",
                                     lowBound=0,
                                 )
                                 penalti_list.append(p_c8)
-                                model += x[g, k_i, h, j_i] - p_c8 <= 0
+                                model += x[(sg, sk_i, sh, j_i)] - p_c8 <= 0
 
-        # Objective Function
         model += (
             100000.0
-            * pulp.lpSum(
-                [d_pair_minus[g, k] + d_pair_plus[g, k] for (g, k) in pair_keys]
-            )
-            + 10000.0 * pulp.lpSum([d_c2_minus[k, h, j] for (k, h, j) in c2_keys])
+            * pulp.lpSum([
+                d_pair_minus[key] + d_pair_plus[key] for key in pair_keys
+            ])
+            + 10000.0 * pulp.lpSum([d_c2_minus[key] for key in c2_keys])
             + 50000.0 * pulp.lpSum([z_gap[key] for key in gap_keys])
             + 1000.0 * pulp.lpSum(penalti_list)
             + 2.0
-            * pulp.lpSum([
-                d_h_plus[g, h] + d_h_minus[g, h] for g in GURU for h in HARI
-            ])
+            * pulp.lpSum([d_h_plus[key] + d_h_minus[key] for key in dh_keys])
         )
 
         solver = pulp.PULP_CBC_CMD(msg=False, timeLimit=60, gapRel=0.0)
@@ -715,7 +597,9 @@ if st.button(
             records = []
             for (g, k, h, j), var in x.items():
                 if var.varValue and var.varValue > 0.5:
-                    records.append({"Hari": h, "Jam_Ke": j, "Kelas": k, "Guru": g})
+                    records.append(
+                        {"Hari": h, "Jam_Ke": j, "Kelas": k, "Guru": g}
+                    )
 
             df_hasil = pd.DataFrame(records)
             df_hasil.sort_values(by=["Hari", "Jam_Ke", "Kelas"], inplace=True)
@@ -755,22 +639,27 @@ if st.button(
             # Download Option
             output = io.BytesIO()
             with pd.ExcelWriter(output, engine="openpyxl") as writer:
-                df_hasil.to_excel(writer, sheet_name="Data_Penugasan", index=False)
+                df_hasil.to_excel(
+                    writer, sheet_name="Data_Penugasan", index=False
+                )
                 pivot_kelas.to_excel(writer, sheet_name="Jadwal_per_Kelas")
                 pivot_guru.to_excel(writer, sheet_name="Jadwal_per_Guru")
             output.seek(0)
 
             st.download_button(
                 label=(
-                    "📥 Download Hasil Jadwal Excel (Jadwal_Guru_SMPN2Plered.xlsx)"
+                    "📥 Download Hasil Jadwal Excel"
+                    " (Jadwal_Guru_SMPN2Plered.xlsx)"
                 ),
                 data=output,
                 file_name="Jadwal_Guru_SMPN2Plered_Hasil.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                mime=(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ),
                 use_container_width=True,
             )
         else:
             st.error(
-                "❌ Solver tidak menemukan solusi yang valid. Periksa kembali batasan"
-                " atau jam wajib."
+                "❌ Solver tidak menemukan solusi yang valid. Periksa kembali"
+                " batasan atau jam wajib."
             )
