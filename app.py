@@ -106,23 +106,26 @@ st.sidebar.header("🎛️ 2. Sakelar Aturan & Batasan")
 st.sidebar.caption("Aktifkan atau nonaktifkan aturan optimasi sesuai kebutuhan:")
 
 toggle_c1 = st.sidebar.toggle(
-    "1. Maksimal 1 Kelas per Guru per Jam", value=True
+    "1. Maksimal 1 Kelas per Guru per Jam (HARD)", value=True
 )
 toggle_c2 = st.sidebar.toggle(
-    "2. Tepat 1 Guru per Kelas per Jam (Tidak Ada Jam Kosong)", value=True
+    "2. Tepat 1 Guru per Kelas per Jam / Tidak Jam Kosong (HARD)", value=True
 )
 toggle_c3 = st.sidebar.toggle(
-    "3. Pemenuhan Target Wajib Jam Mengajar (Guru-Kelas)", value=True
+    "3. Pemenuhan Target Wajib Jam Mengajar (HARD)", value=True
 )
 toggle_contig = st.sidebar.toggle(
-    "4. Aturan Jam Berurutan / Anti-Diselang (Tanpa Jam Bolong)", value=True
+    "4. Aturan Jam Berurutan / Anti-Diselang / Tanpa Jam Bolong (HARD)", value=True
+)
+toggle_blocks = st.sidebar.toggle(
+    "5. Blok Pertemuan Utuh (2 Jam / 2+2 Jam / 3+2 Jam) (HARD)", value=True
 )
 toggle_jam1_guru = st.sidebar.toggle(
-    "5. Pemerataan Jam ke-1 per Guru", value=True
+    "6. Pemerataan Jam ke-1 per Guru (SOFT)", value=True
 )
 
 toggle_mgmp = st.sidebar.toggle(
-    "6. Aturan Penanggung Jawab / Pengurus MGMP (Maksimal Jam ke-2)", value=True
+    "7. Aturan Penanggung Jawab / Pengurus MGMP / Maksimal Jam ke-2 (HARD)", value=True
 )
 mgmp_mode = "Gunakan Pengurus MGMP (Is_MGMP_P) + Bagi Sisa Mapel ke Pengurus"
 manual_mgmp_teachers = []
@@ -139,16 +142,16 @@ if toggle_mgmp:
   )
 
 toggle_wali = st.sidebar.toggle(
-    "7. Aturan Wali Kelas (Jumat Jam ke-1)", value=True
+    "8. Aturan Wali Kelas / Jumat Jam ke-1 (HARD)", value=True
 )
 toggle_wakasek = st.sidebar.toggle(
-    "8. Aturan Wakasek (Maksimal 1 di Jam ke-1 per Hari)", value=True
+    "9. Aturan Wakasek / Maksimal 1 di Jam ke-1 per Hari (HARD)", value=True
 )
 toggle_pjok = st.sidebar.toggle(
-    "9. Aturan PJOK (Maksimal Jam 1 s.d. 4)", value=True
+    "10. Aturan PJOK / Maksimal Jam 1 s.d. 4 (HARD)", value=True
 )
 toggle_beban_harian = st.sidebar.toggle(
-    "10. Pemerataan Jam Mengajar Guru per Hari", value=True
+    "11. Pemerataan Jam Mengajar Guru per Hari (SOFT)", value=True
 )
 
 df_config_init = pd.DataFrame({
@@ -397,6 +400,10 @@ if st.button(
         for _, row in df_pair.iterrows()
         if to_int(row["Jam_Wajib"]) > 0
     )
+    pair_jw = {
+        (to_str(row["Guru"]), to_str(row["Kelas"])): to_int(row["Jam_Wajib"])
+        for _, row in df_pair.iterrows()
+    }
 
     mgmp_teachers = set()
     mgmp_info_list = []
@@ -464,10 +471,32 @@ if st.button(
                 "Guru_Yang_Datang_MGMP": min_g,
                 "Kategori": "Pengurus (Penugasan Mapel Tambahan)",
             })
+      elif mgmp_mode == "Gunakan Status Penanggung Jawab (Is_MGMP)":
+        for g in GURU:
+          st_info = status_dict.get(g, {})
+          val = to_str(st_info.get("Is_MGMP")).upper()
+          if val in ["1", "1.0", "TRUE", "Y", "YES"]:
+            mgmp_teachers.add(g)
+            mapel_raw = to_str(st_info.get("Mata_Pelajaran"))
+            mapel_list = [
+                m.strip().upper() for m in mapel_raw.split(",") if m.strip()
+            ]
+            for m_upper in mapel_list:
+              h_mgmp = HARI_MGMP_MAPEL.get(m_upper)
+              if h_mgmp:
+                mgmp_teacher_mapel_restrictions.append((g, m_upper, h_mgmp))
+                mgmp_info_list.append({
+                    "Mata_Pelajaran": m_upper,
+                    "Hari_MGMP": h_mgmp,
+                    "Guru_Yang_Datang_MGMP": g,
+                    "Kategori": "Penanggung Jawab (Is_MGMP)",
+                })
 
     st.session_state["mgmp_selected_info"] = mgmp_info_list
 
-    # Build PuLP Model
+    # =========================================================
+    # BUILD PuLP BIP 0-1 MODEL
+    # =========================================================
     model = pulp.LpProblem("Penjadwalan_SMPN2Plered_Streamlit", pulp.LpMinimize)
 
     var_keys = []
@@ -488,95 +517,29 @@ if st.button(
         for (g, k, h, j) in var_keys
     }
 
-    pair_keys = [(to_str(g), to_str(k)) for (g, k) in valid_gk_pairs]
-    d_pair_minus = {
-        (g, k): pulp.LpVariable(
-            f"dp_minus_{clean_str(g)}_{clean_str(k)}",
-            lowBound=0,
-            cat=pulp.LpContinuous,
-        )
-        for (g, k) in pair_keys
-    }
-    d_pair_plus = {
-        (g, k): pulp.LpVariable(
-            f"dp_plus_{clean_str(g)}_{clean_str(k)}",
-            lowBound=0,
-            cat=pulp.LpContinuous,
-        )
-        for (g, k) in pair_keys
-    }
-
-    c2_keys = [
-        (to_str(k), to_str(h), to_int(j))
-        for k in KELAS
-        for h in HARI
-        for j in JAM_HARI.get(to_str(h), [])
-    ]
-    d_c2_minus = {
-        (k, h, j): pulp.LpVariable(
-            f"dc2_minus_{clean_str(k)}_{clean_str(h)}_{j}",
-            lowBound=0,
-            cat=pulp.LpContinuous,
-        )
-        for (k, h, j) in c2_keys
-    }
-
-    dh_keys = [(to_str(g), to_str(h)) for g in GURU for h in HARI]
-    d_h_plus = {
-        (g, h): pulp.LpVariable(
-            f"dh_plus_{clean_str(g)}_{clean_str(h)}",
-            lowBound=0,
-            cat=pulp.LpContinuous,
-        )
-        for (g, h) in dh_keys
-    }
-    d_h_minus = {
-        (g, h): pulp.LpVariable(
-            f"dh_minus_{clean_str(g)}_{clean_str(h)}",
-            lowBound=0,
-            cat=pulp.LpContinuous,
-        )
-        for (g, h) in dh_keys
-    }
-
-    gap_keys = []
+    # Indicator variables u[g, k, h] = 1 if teacher g teaches class k on day h
+    u = {}
     for (g, k) in valid_gk_pairs:
       g_s, k_s = to_str(g), to_str(k)
       for h in HARI:
         h_s = to_str(h)
-        j_list = JAM_HARI.get(h_s, [])
-        for idx in range(len(j_list) - 2):
-          gap_keys.append((g_s, k_s, h_s, to_int(j_list[idx])))
-
-    z_gap = {
-        (g, k, h, j): pulp.LpVariable(
-            f"zgap_{clean_str(g)}_{clean_str(k)}_{clean_str(h)}_{j}",
-            lowBound=0,
-            cat=pulp.LpContinuous,
+        u[g_s, k_s, h_s] = pulp.LpVariable(
+            f"u_{clean_str(g_s)}_{clean_str(k_s)}_{clean_str(h_s)}",
+            cat=pulp.LpBinary,
         )
-        for (g, k, h, j) in gap_keys
-    }
+        j_list = JAM_HARI.get(h_s, [])
+        model += (
+            pulp.lpSum([x[g_s, k_s, h_s, to_int(j)] for j in j_list])
+            >= u[g_s, k_s, h_s]
+        )
+        model += (
+            pulp.lpSum([x[g_s, k_s, h_s, to_int(j)] for j in j_list])
+            <= len(j_list) * u[g_s, k_s, h_s]
+        )
 
-    penalti_list = []
+    penalties = []
 
-    # SOFT MGMP Constraint (Rule 6)
-    if toggle_mgmp:
-      if mgmp_teacher_mapel_restrictions:
-        for g, m_name, h_mgmp in mgmp_teacher_mapel_restrictions:
-          if h_mgmp in HARI:
-            assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
-            for k_i in assigned_k:
-              for j in JAM_HARI.get(h_mgmp, []):
-                j_i = to_int(j)
-                if j_i > 2 and (g, k_i, h_mgmp, j_i) in x:
-                  p_mgmp = pulp.LpVariable(
-                      f"p_mgmp_{clean_str(g)}_{clean_str(k_i)}_{j_i}",
-                      lowBound=0,
-                  )
-                  penalti_list.append(p_mgmp)
-                  model += x[g, k_i, h_mgmp, j_i] - p_mgmp <= 0
-
-    # Rule 1: Max 1 Class per Teacher per Hour
+    # HARD CONSTRAINT 1: Maksimal 1 Kelas per Guru per Jam
     if toggle_c1:
       for g in GURU:
         assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
@@ -594,98 +557,120 @@ if st.button(
                     <= 1
                 )
 
-    # Rule 2: Exactly 1 Teacher per Class per Slot
-    for k in KELAS:
-      assigned_g = [g_i for (g_i, k_i) in valid_gk_pairs if k_i == k]
-      if assigned_g:
-        for h in HARI:
-          for j in JAM_HARI.get(h, []):
-            j_i = to_int(j)
-            if (k, h, j_i) in d_c2_minus:
-              if toggle_c2:
+    # HARD CONSTRAINT 2: Tepat 1 Guru per Kelas per Jam (Tidak Ada Jam Kosong)
+    if toggle_c2:
+      for k in KELAS:
+        assigned_g = [g_i for (g_i, k_i) in valid_gk_pairs if k_i == k]
+        if assigned_g:
+          for h in HARI:
+            for j in JAM_HARI.get(h, []):
+              j_i = to_int(j)
+              if any((g_i, k, h, j_i) in x for g_i in assigned_g):
                 model += (
                     pulp.lpSum([
                         x[g_i, k, h, j_i]
                         for g_i in assigned_g
                         if (g_i, k, h, j_i) in x
                     ])
-                    + d_c2_minus[k, h, j_i]
                     == 1
                 )
-              else:
-                model += (
-                    pulp.lpSum([
-                        x[g_i, k, h, j_i]
-                        for g_i in assigned_g
-                        if (g_i, k, h, j_i) in x
-                    ])
-                    <= 1
-                )
 
-    # Rule 3: Target Hours per Teacher-Class pair
-    for _, row in df_pair.iterrows():
-      g, k, jw = (
-          to_str(row["Guru"]),
-          to_str(row["Kelas"]),
-          to_int(row["Jam_Wajib"]),
-      )
-      if (g, k) in d_pair_minus and (g, k) in d_pair_plus:
-        if toggle_c3:
-          model += (
-              pulp.lpSum([
-                  x[g, k, h, to_int(j)]
-                  for h in HARI
-                  for j in JAM_HARI.get(h, [])
-                  if (g, k, h, to_int(j)) in x
-              ])
-              + d_pair_minus[g, k]
-              - d_pair_plus[g, k]
-              == jw
-          )
+    # HARD CONSTRAINT 3: Target Jam Wajib Pasangan Guru & Kelas
+    if toggle_c3:
+      for (g, k), jw in pair_jw.items():
+        model += (
+            pulp.lpSum([
+                x[g, k, h, to_int(j)]
+                for h in HARI
+                for j in JAM_HARI.get(h, [])
+                if (g, k, h, to_int(j)) in x
+            ])
+            == jw
+        )
 
-    # Rule 4: Anti-Diselang / Contiguous Hours
+    # HARD CONSTRAINT 4: Anti-Diselang / Jam Berurutan
     if toggle_contig:
       for (g, k) in valid_gk_pairs:
         for h in HARI:
           j_list = JAM_HARI.get(h, [])
-          for idx in range(len(j_list) - 2):
-            j1, j2, j3 = (
-                to_int(j_list[idx]),
-                to_int(j_list[idx + 1]),
-                to_int(j_list[idx + 2]),
+          n_j = len(j_list)
+          for i1 in range(n_j):
+            for i2 in range(i1 + 1, n_j):
+              for i3 in range(i2 + 1, n_j):
+                j1, j2, j3 = (
+                    to_int(j_list[i1]),
+                    to_int(j_list[i2]),
+                    to_int(j_list[i3]),
+                )
+                if (
+                    (g, k, h, j1) in x
+                    and (g, k, h, j2) in x
+                    and (g, k, h, j3) in x
+                ):
+                  model += x[g, k, h, j1] + x[g, k, h, j3] - x[g, k, h, j2] <= 1
+
+    # GOAL PROGRAMMING HIGH PENALTY BLOCK RULES (RULE 5)
+    if toggle_blocks:
+      for (g, k), jw in pair_jw.items():
+        if jw == 2:
+          d_ext = pulp.LpVariable(
+              f"dext_{clean_str(g)}_{clean_str(k)}", lowBound=0
+          )
+          penalties.append(100000.0 * d_ext)
+          model += (
+              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) - d_ext
+              <= 1
+          )
+          for h in HARI:
+            d_1h = pulp.LpVariable(
+                f"d1h_{clean_str(g)}_{clean_str(k)}_{clean_str(h)}", lowBound=0
             )
-            if (
-                (g, k, h, j1) in x
-                and (g, k, h, j2) in x
-                and (g, k, h, j3) in x
-                and (g, k, h, j1) in z_gap
-            ):
-              model += (
-                  x[g, k, h, j1] + x[g, k, h, j3] - x[g, k, h, j2] - z_gap[g, k, h, j1]
-                  <= 1
-              )
+            penalties.append(50000.0 * d_1h)
+            model += (
+                pulp.lpSum([
+                    x[g, k, h, to_int(j)]
+                    for j in JAM_HARI.get(h, [])
+                    if (g, k, h, to_int(j)) in x
+                ])
+                + d_1h
+                >= 2 * u[g, k, h]
+            )
+        elif jw in [4, 5]:
+          d_ext = pulp.LpVariable(
+              f"dext_{clean_str(g)}_{clean_str(k)}", lowBound=0
+          )
+          penalties.append(100000.0 * d_ext)
+          model += (
+              pulp.lpSum([u[g, k, h] for h in HARI if (g, k, h) in u]) - d_ext
+              <= 2
+          )
+          for h in HARI:
+            d_1h = pulp.LpVariable(
+                f"d1h_{clean_str(g)}_{clean_str(k)}_{clean_str(h)}", lowBound=0
+            )
+            penalties.append(50000.0 * d_1h)
+            model += (
+                pulp.lpSum([
+                    x[g, k, h, to_int(j)]
+                    for j in JAM_HARI.get(h, [])
+                    if (g, k, h, to_int(j)) in x
+                ])
+                + d_1h
+                >= 2 * u[g, k, h]
+            )
 
-    # Rule 5: Pemerataan Jam 1 per Guru
-    if toggle_jam1_guru:
-      target_jam1 = int(round(len(HARI) * len(KELAS) / max(1, len(GURU))))
-      for g in GURU:
-        d_j1_plus = pulp.LpVariable(f"dj1_plus_{clean_str(g)}", lowBound=0)
-        d_j1_minus = pulp.LpVariable(f"dj1_minus_{clean_str(g)}", lowBound=0)
-        penalti_list.append(500.0 * (d_j1_plus + d_j1_minus))
-        assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
-        model += (
-            pulp.lpSum([
-                x[g, k_i, h, 1]
-                for h in HARI
-                for k_i in assigned_k
-                if (g, k_i, h, 1) in x
-            ])
-            + d_j1_minus
-            - d_j1_plus
-            == target_jam1
-        )
+    # HARD CONSTRAINT 7: Penanggung Jawab / Pengurus MGMP (Maksimal Jam ke-2)
+    if toggle_mgmp and mgmp_teacher_mapel_restrictions:
+      for g, m_name, h_mgmp in mgmp_teacher_mapel_restrictions:
+        if h_mgmp in HARI:
+          assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
+          for k_i in assigned_k:
+            for j in JAM_HARI.get(h_mgmp, []):
+              j_i = to_int(j)
+              if j_i > 2 and (g, k_i, h_mgmp, j_i) in x:
+                model += x[g, k_i, h_mgmp, j_i] == 0
 
-    # Rule 7: Wali Kelas (Jumat Jam ke-1)
+    # HARD CONSTRAINT 8: Wali Kelas (Jumat Jam ke-1)
     if toggle_wali:
       for g in GURU:
         st_info = status_dict.get(g, {})
@@ -697,13 +682,9 @@ if st.button(
               and "Jumat" in HARI
               and (g, k_wali, "Jumat", 1) in x
           ):
-            p_c6 = pulp.LpVariable(
-                f"penalti_wali_{clean_str(g)}", lowBound=0
-            )
-            penalti_list.append(1000.0 * p_c6)
-            model += x[g, k_wali, "Jumat", 1] + p_c6 >= 1
+            model += x[g, k_wali, "Jumat", 1] == 1
 
-    # Rule 8: Wakasek Jam ke-1
+    # HARD CONSTRAINT 9: Wakasek Jam ke-1 (Maksimal 1 di Jam ke-1 per Hari)
     if toggle_wakasek:
       wakasek_teachers = [
           g
@@ -723,7 +704,7 @@ if st.button(
               <= 1
           )
 
-    # Rule 9: Soft PJOK Penalty
+    # HARD CONSTRAINT 10: PJOK (Maksimal Jam 1 s.d. 4)
     if toggle_pjok:
       for g in GURU:
         is_pjok_val = to_str(status_dict.get(g, {}).get("Is_PJOK")).upper()
@@ -734,42 +715,69 @@ if st.button(
               for j in JAM_HARI.get(h, []):
                 j_i = to_int(j)
                 if j_i > 4 and (g, k_i, h, j_i) in x:
-                  p_c8 = pulp.LpVariable(
-                      f"penalti_pjok_{clean_str(g)}_{clean_str(h)}_{clean_str(k_i)}_{j_i}",
-                      lowBound=0,
-                      cat=pulp.LpContinuous,
-                  )
-                  penalti_list.append(p_c8)
-                  model += x[g, k_i, h, j_i] - p_c8 <= 0
+                  model += x[g, k_i, h, j_i] == 0
 
-    # Rule 10: Pemerataan Jam Harian Guru
+    # =========================================================
+    # SOFT CONSTRAINTS (PENELITIAN: HANYA RULE 6 & RULE 11)
+    # =========================================================
+    d_j1_plus = {}
+    d_j1_minus = {}
+    if toggle_jam1_guru:
+      target_jam1 = int(round(len(HARI) * len(KELAS) / max(1, len(GURU))))
+      for g in GURU:
+        d_j1_plus[g] = pulp.LpVariable(f"dj1_plus_{clean_str(g)}", lowBound=0)
+        d_j1_minus[g] = pulp.LpVariable(f"dj1_minus_{clean_str(g)}", lowBound=0)
+        assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
+        model += (
+            pulp.lpSum([
+                x[g, k_i, h, 1]
+                for h in HARI
+                for k_i in assigned_k
+                if (g, k_i, h, 1) in x
+            ])
+            + d_j1_minus[g]
+            - d_j1_plus[g]
+            == target_jam1
+        )
+        penalties.append(100.0 * (d_j1_plus[g] + d_j1_minus[g]))
+
+    d_h_plus = {}
+    d_h_minus = {}
     if toggle_beban_harian:
       for g in GURU:
+        assigned_k = [k_i for (g_i, k_i) in valid_gk_pairs if g_i == g]
+        tot_j = sum(
+            to_int(r["Jam_Wajib"])
+            for _, r in df_pair.iterrows()
+            if to_str(r["Guru"]) == g
+        )
+        target_daily = tot_j / max(1, len(HARI))
         for h in HARI:
-          if (g, h) in d_h_plus:
-            model += d_h_plus[g, h] >= 0
-            model += d_h_minus[g, h] >= 0
+          d_h_plus[g, h] = pulp.LpVariable(
+              f"dh_plus_{clean_str(g)}_{clean_str(h)}", lowBound=0
+          )
+          d_h_minus[g, h] = pulp.LpVariable(
+              f"dh_minus_{clean_str(g)}_{clean_str(h)}", lowBound=0
+          )
+          model += (
+              pulp.lpSum([
+                  x[g, k_i, h, to_int(j)]
+                  for k_i in assigned_k
+                  for j in JAM_HARI.get(h, [])
+                  if (g, k_i, h, to_int(j)) in x
+              ])
+              + d_h_minus[g, h]
+              - d_h_plus[g, h]
+              == target_daily
+          )
+          penalties.append(1.0 * (d_h_plus[g, h] + d_h_minus[g, h]))
 
-    # OBJECTIVE FUNCTION (Priority 10 Juta untuk Jam Terisi 100% Full)
-    model += (
-        10000000.0
-        * pulp.lpSum([
-            d_pair_minus[g, k] + d_pair_plus[g, k] for (g, k) in pair_keys
-        ])
-        + 10000000.0
-        * pulp.lpSum([d_c2_minus[k, h, j] for (k, h, j) in c2_keys])
-        + 5.0 * pulp.lpSum([z_gap[key] for key in gap_keys if key in z_gap])
-        + 10.0 * pulp.lpSum(penalti_list)
-        + 1.0
-        * pulp.lpSum([
-            d_h_plus[g, h] + d_h_minus[g, h]
-            for g in GURU
-            for h in HARI
-            if (g, h) in d_h_plus
-        ])
-    )
+    if penalties:
+      model += pulp.lpSum(penalties)
+    else:
+      model += 0
 
-    solver = pulp.PULP_CBC_CMD(msg=False, timeLimit=60, gapRel=0.0)
+    solver = pulp.PULP_CBC_CMD(msg=False, timeLimit=60)
     model.solve(solver)
 
     records = []
@@ -820,6 +828,12 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
       and str(h).strip()
       and str(h).strip().upper() not in ["NAN", "NONE", "", "NULL"]
   ]
+
+  JAM_HARI = {}
+  for _, r in df_config.iterrows():
+    JAM_HARI[str(r["Hari"]).strip()] = list(
+        range(1, int(r["Jumlah_Jam_KBM"]) + 1)
+    )
 
   # Metrics Calculations
   total_target_jam_guru = int(df_beban["Jam_Wajib"].sum())
@@ -932,16 +946,25 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
           "✅ **100% Jam Wajib Seluruh Guru Terpenuhi Sesuai Target**"
       )
 
-  # Pivot Tables
-  pivot_kelas = df_hasil.pivot(
-      index=["Hari", "Jam_Ke"], columns="Kelas", values="Tampilan_Kelas"
+  def safe_join(x):
+    vals = [str(v) for v in x if pd.notna(v) and str(v).strip() != "-"]
+    return " / ".join(vals) if vals else "-"
+
+  pivot_kelas = df_hasil.pivot_table(
+      index=["Hari", "Jam_Ke"],
+      columns="Kelas",
+      values="Tampilan_Kelas",
+      aggfunc=safe_join,
   ).fillna("-")
-  pivot_guru = df_hasil.pivot(
-      index=["Hari", "Jam_Ke"], columns="Guru", values="Tampilan_Guru"
+  pivot_guru = df_hasil.pivot_table(
+      index=["Hari", "Jam_Ke"],
+      columns="Guru",
+      values="Tampilan_Guru",
+      aggfunc=safe_join,
   ).fillna("-")
   df_master = df_hasil[["Hari", "Jam_Ke", "Kelas", "Mata_Pelajaran", "Guru"]]
 
-  # 7 TABS AS REQUESTED BY USER
+  # 7 TABS ORIGINAL LOOK & FEEL
   res_tab1, res_tab2, res_tab3, res_tab4, res_tab5, res_tab6, res_tab7 = st.tabs([
       "📅 Jadwal Setiap Kelas",
       "🏫 Jadwal per Kelas",
@@ -952,8 +975,6 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
       "📋 Master Data & Export Excel",
   ])
 
-
-  # Helper function for drawing visual schedule grid
   def draw_schedule_grid(title, df_grid):
     fig, ax = plt.subplots(figsize=(10, max(4, len(df_grid) * 0.7)))
     ax.axis("off")
@@ -976,7 +997,6 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
     table.set_fontsize(9)
     table.scale(1.2, 1.8)
 
-    # Style table headers and cells
     for (r, c), cell in table.get_celld().items():
       if r == 0:
         cell.set_facecolor("#2b5c8f")
@@ -994,10 +1014,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
     plt.tight_layout()
     return fig
 
-
-  # ------------------------------------------------------------------
-  # TAB 1: JADWAL SETIAP KELAS (Matriks Keseluruhan)
-  # ------------------------------------------------------------------
+  # TAB 1
   with res_tab1:
     st.subheader("📅 Matriks Jadwal KBM Setiap Kelas (Seluruh Rombel)")
     st.dataframe(pivot_kelas, use_container_width=True)
@@ -1016,9 +1033,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
         key="dl_tab1",
     )
 
-  # ------------------------------------------------------------------
-  # TAB 2: JADWAL PER KELAS (Dropdown Pilihan Kelas)
-  # ------------------------------------------------------------------
+  # TAB 2
   with res_tab2:
     st.subheader("🏫 Tabel Jadwal Spesifik per Kelas")
     sel_k_tab2 = st.selectbox(
@@ -1052,9 +1067,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
         key="dl_tab2",
     )
 
-  # ------------------------------------------------------------------
-  # TAB 3: JADWAL PER GURU (Dropdown Pilihan Guru)
-  # ------------------------------------------------------------------
+  # TAB 3
   with res_tab3:
     st.subheader("👨‍🏫 Matriks & Tabel Jadwal per Guru")
     sel_g_tab3 = st.selectbox(
@@ -1089,9 +1102,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
         key="dl_tab3",
     )
 
-  # ------------------------------------------------------------------
-  # TAB 4: VISUALISASI JADWAL PER KELAS (Gambar PNG & Excel)
-  # ------------------------------------------------------------------
+  # TAB 4
   with res_tab4:
     st.subheader("🖼️ Visualisasi Grafik Gambar Jadwal per Kelas")
     sel_k_img = st.selectbox(
@@ -1144,9 +1155,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
           key="dl_tab4_xl",
       )
 
-  # ------------------------------------------------------------------
-  # TAB 5: VISUALISASI JADWAL PER GURU (Gambar PNG & Excel)
-  # ------------------------------------------------------------------
+  # TAB 5
   with res_tab5:
     st.subheader("🖼️ Visualisasi Grafik Gambar Jadwal per Guru")
     sel_g_img = st.selectbox(
@@ -1199,9 +1208,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
           key="dl_tab5_xl",
       )
 
-  # ------------------------------------------------------------------
-  # TAB 6: VISUALISASI GRAFIK KETERISIAN
-  # ------------------------------------------------------------------
+  # TAB 6
   with res_tab6:
     st.subheader("📊 Visualisasi Grafik Keterisian Jam")
 
@@ -1333,9 +1340,7 @@ if st.session_state["solved"] and st.session_state["df_hasil"] is not None:
         key="dl_tab6",
     )
 
-  # ------------------------------------------------------------------
-  # TAB 7: MASTER DATA & EXPORT EXCEL PAKET LENGKAP
-  # ------------------------------------------------------------------
+  # TAB 7
   with res_tab7:
     st.subheader("📋 Master Data Penugasan & Download Paket Excel Lengkap")
     st.dataframe(df_master, use_container_width=True)
