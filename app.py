@@ -1,157 +1,92 @@
 # -*- coding: utf-8 -*-
 
 import io
-
 import os
-
 import re
-
 import numpy as np
-
 import pandas as pd
-
 import pulp
-
 import streamlit as st
-
 import matplotlib.pyplot as plt
 
 st.set_page_config(
-
 page_title="Simulator Penjadwalan KBM SMPN 2 Plered",
-
 page_icon="🏫",
-
 layout="wide",
-
 )
 
 st.title("🏫 Simulator & Optimasi Penjadwalan KBM SMPN 2 Plered")
 
 st.markdown(
-
 "Aplikasi berbasis \*\*Streamlit\*\* dan \*\*Weighted Goal Programming (BIP 0-1)\*\* "
-
 "untuk mengoptimalkan jadwal mengajar guru dan KBM kelas secara fleksibel dan presisi."
-
 )
 
 def force_str(val, default=""):
-
 if val is None:
-
     return default
-
 if isinstance(val, (pd.Series, pd.DataFrame, pd.Index, np.ndarray, list, tuple)):
-
     if hasattr(val, "values"):
-
         vals = val.values.flatten()
-
     else:
-
         vals = list(val)
-
     for item in vals:
-
         s = force_str(item, default="")
-
         if s:
-
             return str(s)
-
     return default
-
 try:
-
     if pd.isna(val):
-
         return default
-
 except Exception:
-
     pass
 
 s = str(val).strip()
-
 if not s or s.upper() in \["NAN", "NONE", "NULL", "NAT", "\<NA\>"\]:
-
     return default
-
 return str(s)
 
 def force_int(val, default=0):
-
 s = force_str(val, None)
-
 if s is None:
-
     return default
-
 try:
-
     return int(float(s))
-
 except Exception:
-
     return default
-
+    
 def safe_name(s):
-
 sc = force_str(s, "X")
-
 res = re.sub(r"\\W+", "\_", sc).strip("\_")
-
 return res if res else "X"
 
 def sanitize_df(df):
-
 if df is None or not isinstance(df, pd.DataFrame) or df.empty:
-
     return pd.DataFrame()
 
 df = df.copy()
-
 if isinstance(df.columns, pd.MultiIndex):
-
     flat = \[\]
-
     for col in df.columns:
-
         parts = \[
-
             str(c).strip()
-
             for c in col
-
             if pd.notna(c) and str(c).strip() and not str(c).startswith("Unnamed")
-
         \]
-
         flat.append("\_".join(parts) if parts else "Col")
-
     df.columns = flat
-
 df.columns = \[str(c).strip() for c in df.columns\]
-
 df = df.loc\[:, \~df.columns.duplicated()\].copy()
-
 return df
 
 def find_col(df, candidate_names, default=""):
-
 if df is None or df.empty:
-
     return str(default)
-
 for name in candidate_names:
-
     for c in df.columns:
-
         if str(c).strip().lower() == name.lower():
-
             return str(c)
-
+            
 for name in candidate_names:
 
     for c in df.columns:
